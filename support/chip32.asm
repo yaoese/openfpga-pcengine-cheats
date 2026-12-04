@@ -6,6 +6,7 @@ constant rambuf = 0x1b00
 
 constant rom_dataslot = 0
 constant save_dataslot = 1
+constant cheat_dataslot = 12
 
 // Host init command
 constant host_init = 0x4002
@@ -59,6 +60,10 @@ loadf r1 // Load save
 ld r1,#4 // Set address for write
 ld r2,#0 // Downloading end
 pmpw r1,r2 // Write save_download = 0
+
+// Cheat file (optional; the core's cheat loader picks it up by address, errors ignored)
+ld r1,#cheat_dataslot
+loadf r1
 
 // Start core
 ld r0,#host_init

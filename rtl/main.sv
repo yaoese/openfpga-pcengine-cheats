@@ -82,6 +82,11 @@ module pce (
     input wire [15:0] ioctl_dout,
     input wire        cart_download,
 
+    // Cheats (from cheat_manager in core_top)
+    input wire         cheats_enabled,
+    input wire         gg_reset,
+    input wire [128:0] gg_code_in,
+
     // Data out
     input wire sd_wr,
     input wire [7:0] sd_buff_addr,
@@ -182,9 +187,9 @@ module pce (
       .BRM_DI(bram_data),
       .BRM_WE(bram_wr),
 
-      .GG_EN(status[5]),
-      .GG_CODE(gg_code),
-      .GG_RESET((cart_download | code_download) & ioctl_wr & !ioctl_addr),
+      .GG_EN(~cheats_enabled),
+      .GG_CODE(gg_code_in),
+      .GG_RESET(gg_reset),
       .GG_AVAIL(gg_avail),
 
       .SP64(extra_sprites_enable),

@@ -372,10 +372,16 @@ module core_top (
         32'h308: begin
           cd_audio_boost <= bridge_wr_data[0];
         end
+        32'h500: begin
+          cheat_mode <= bridge_wr_data[1:0];
+        end
         // 32'h200: begin
         //   mb128_enable <= bridge_wr_data[0];
         // end
       endcase
+
+      // 0x400-0x43C: one switch per cheat (per-game menu)
+      if (bridge_addr[31:6] == 26'h10) cheat_switches[bridge_addr[5:2]] <= bridge_wr_data[0];
     end
   end
 
@@ -487,6 +493,11 @@ module core_top (
   );
 
   reg ioctl_download = 0;
+
+  // Cheats: cheat_mode[0] = cheats on, cheat_mode[1] = use the per-cheat switches
+  // (per-game menu), otherwise every code in the loaded file is active.
+  reg [1:0]  cheat_mode = 0;
+  reg [15:0] cheat_switches = 0;
   reg save_download = 0;
   reg is_sgx = 0;
   wire ioctl_wr;
@@ -709,6 +720,63 @@ module core_top (
   wire [1:0] dotclock_divider;
   wire border;
 
+  ////////////////////////////  CHEATS  ///////////////////////////////////
+  // Cheat file loader (chip32 loads data slot 12 to 0x50000000). Matched by address.
+  wire        cheat_wr;
+  wire [27:0] cheat_addr;
+  wire [7:0]  cheat_dout;
+
+  data_loader #(
+      .ADDRESS_MASK_UPPER_4(4'h5)
+  ) cheat_loader (
+      .clk_74a(clk_74a),
+      .clk_memory(clk_sys_42_95),
+
+      .bridge_wr(bridge_wr),
+      .bridge_endian_little(bridge_endian_little),
+      .bridge_addr(bridge_addr),
+      .bridge_wr_data(bridge_wr_data),
+
+      .write_en  (cheat_wr),
+      .write_addr(cheat_addr),
+      .write_data(cheat_dout)
+  );
+
+  wire [15:0] cheat_group_en = cheat_mode[1] ? cheat_switches : 16'hFFFF;
+  wire [15:0] cheat_group_en_s;
+  wire        cheats_enabled_s;
+
+  synch_3 #(
+      .WIDTH(17)
+  ) cheat_settings_s (
+      {cheat_group_en, cheat_mode[0]},
+      {cheat_group_en_s, cheats_enabled_s},
+      clk_sys_42_95
+  );
+
+  reg cart_download_d = 0;
+  always @(posedge clk_sys_42_95) cart_download_d <= ioctl_download_s;
+
+  wire         gg_reset;
+  wire [128:0] gg_code;
+
+  cheat_manager #(
+      .MAX_CODES (64),
+      .RESET_WAIT(2100)   // CODES_RAM clears 2048 entries
+  ) cheat_manager (
+      .clk(clk_sys_42_95),
+      .wr  (cheat_wr),
+      .addr(cheat_addr),
+      .din (cheat_dout),
+      .clear(ioctl_download_s & ~cart_download_d),
+      .hold(1'b0),
+      .group_en(cheat_group_en_s),
+      .gg_reset(gg_reset),
+      .gg_code (gg_code),
+      .stored_count(),
+      .active_count()
+  );
+
   pce pce (
       .clk_sys_42_95(clk_sys_42_95),
       .clk_mem_85_91(clk_mem_85_91),
@@ -792,6 +860,10 @@ module core_top (
       .ioctl_addr(ioctl_addr),
       .ioctl_dout(ioctl_dout),
       .cart_download(ioctl_download_s),
+
+      .cheats_enabled(cheats_enabled_s),
+      .gg_reset(gg_reset),
+      .gg_code_in(gg_code),
 
       // Data out
       .sd_wr(sd_wr),
